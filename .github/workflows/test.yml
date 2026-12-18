@@ -2,9 +2,10 @@
 # else does. Each job checks out the commit with no credential kept, takes the Python its matrix
 # names (the oldest the package supports and the newest) and uv 0.13.14, checked against the
 # checksum of its release's archive, makes the environment uv.lock pins, runs scripts/gates.sh
-# (formatted, linted, typechecked and built), then runs the specs with pytest. uv never downloads a
-# Python of its own. It only reads the repository: a token that reads its contents alone, no secret,
-# no environment, and nothing is published or uploaded. Each action is pinned by its commit, its
+# (formatted, linted, typechecked and built), shows the SHA-256 of the sdist and the wheel it built,
+# as release.sha256 pins a release's, then runs the specs with pytest. uv never downloads a Python
+# of its own. It only reads the repository: a token that reads its contents alone, no secret, no
+# environment, and nothing is published or uploaded. Each action is pinned by its commit, its
 # version beside it.
 name: test
 
@@ -46,5 +47,8 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run the gate
         run: sh scripts/gates.sh
+      - name: Show the SHA-256 of the files the gate built
+        working-directory: dist
+        run: sha256sum -- *
       - name: Run the specs
         run: pytest
