@@ -1,0 +1,50 @@
+# The repository's gate and its specs. A push to main and each pull request start it, and nothing
+# else does. Each job checks out the commit with no credential kept, takes the Python its matrix
+# names (the oldest the package supports and the newest) and uv 0.13.14, checked against the
+# checksum of its release's archive, makes the environment uv.lock pins, runs scripts/gates.sh
+# (formatted, linted, typechecked and built), then runs the specs with pytest. uv never downloads a
+# Python of its own. It only reads the repository: a token that reads its contents alone, no secret,
+# no environment, and nothing is published or uploaded. Each action is pinned by its commit, its
+# version beside it.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      UV_PYTHON_PREFERENCE: only-system
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.14
+          checksum: 7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+          require-checksums: true
+          enable-cache: false
+      - name: Make the environment uv.lock pins
+        run: |
+          uv sync --frozen --no-build --no-install-project
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run the gate
+        run: sh scripts/gates.sh
+      - name: Run the specs
+        run: pytest
