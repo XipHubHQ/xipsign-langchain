@@ -6,6 +6,8 @@ True.
 
 import base64
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -121,6 +123,39 @@ def test_approval_is_asked_about_what_is_sent_and_cannot_change_it() -> None:
     assert asked[0]["document"] == "a.pdf"
     assert asked[0]["expires_at"] == sent["expires_at"]
     assert sent["recipients"] == RECIPIENTS
+
+
+def test_it_asks_one_question_at_a_time_when_a_turn_makes_several_calls() -> None:
+    xipsign, _ = client()
+    guard = threading.Lock()
+    second_asked = threading.Event()
+    asked = 0
+    overlapped = False
+
+    def approve(tool: str, arguments: dict[str, Any]) -> bool:
+        nonlocal asked, overlapped
+        with guard:
+            asked += 1
+            first = asked == 1
+        if first:
+            # Hold the first question open while the second call arrives: unless the toolkit makes
+            # that call wait, it is asked beside this one, and the event is set while this waits.
+            overlapped = second_asked.wait(timeout=0.5)
+        else:
+            second_asked.set()
+        return True
+
+    cancel = toolkit(xipsign, approve=approve)["void_envelope"]
+    with ThreadPoolExecutor(max_workers=2) as turn:
+        calls = [
+            turn.submit(cancel.invoke, {"id": "env_1"}),
+            turn.submit(cancel.invoke, {"id": "env_2"}),
+        ]
+        for call in calls:
+            call.result()
+
+    assert asked == 2
+    assert not overlapped
 
 
 def test_it_sends_the_bytes_its_function_gives_and_runs_14_days_unless_told_otherwise() -> None:

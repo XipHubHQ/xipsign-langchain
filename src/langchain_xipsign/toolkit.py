@@ -9,10 +9,11 @@ import copy
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from threading import Lock
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool, BaseToolkit, StructuredTool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from xipsign import XipSign
 from xipsign.models import (
     CreateEnvelope,
@@ -106,6 +107,8 @@ class XipSignToolkit(BaseToolkit):
 
     expiry_days: int = EXPIRY_DAYS
     """How many days an envelope runs where the model names no expiry."""
+
+    _asking: Lock = PrivateAttr(default_factory=Lock)
 
     def get_tools(self) -> list[BaseTool]:
         tools: list[BaseTool] = [
@@ -217,7 +220,12 @@ class XipSignToolkit(BaseToolkit):
     def _allowed(self, tool: str, arguments: dict[str, Any]) -> bool:
         # Only True is a yes: an approval function that returns nothing approves nothing.
         # A copy, so that what is sent is what was asked about, whatever the function does with it.
-        return self.approve is not None and self.approve(tool, copy.deepcopy(arguments)) is True
+        if self.approve is None:
+            return False
+        # One question at a time: the calls a model makes in one turn run on threads together, and
+        # two questions at once would share one keyboard, so an answer could go to the wrong call.
+        with self._asking:
+            return self.approve(tool, copy.deepcopy(arguments)) is True
 
 
 def _text(content: bytes) -> str:
