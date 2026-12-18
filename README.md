@@ -46,5 +46,5 @@ def read_document(name: str) -> bytes:
 tools = XipSignToolkit(client=xipsign, approve=approve, read_document=read_document).get_tools()
 ```
 
-A test key's envelopes are free and watermarked TEST; a live key's can be charged. Both email the
+A test key's envelopes are free and watermarked TEST; a live key's are billed. Both email the
 recipients.
