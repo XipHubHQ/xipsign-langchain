@@ -1,0 +1,12 @@
+# The scan for keys before each push (.githooks/pre-push): gitleaks' own rules, with what isn't a key in this
+# repository's own files allowed. The hook reads this file, and .gitleaks-version, from the main of the remote a
+# push goes to, as last fetched, never from the worktree or the commits it scans. A false find's line lands here
+# through review first, in a pull request of its own merged to main, and the push that was refused goes once main
+# has been fetched. A false find goes here and nowhere else: the hook refuses while a .gitleaksignore is at the
+# root, since gitleaks would read it, and it ignores gitleaks:allow comments.
+# Each list says why what it allows is no key, and none allows a file whole that a person types a value into.
+# gitleaks' own rules skip every path that holds gitleaks.toml, so the hook reads this file again, as it does each
+# file whose path holds that name that a push carries, by its content alone, with those rules and none of these
+# allowances: no line here holds a value those rules find in it.
+[extend]
+useDefault = true
