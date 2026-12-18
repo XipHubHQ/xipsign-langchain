@@ -5,6 +5,7 @@ answers the text the API answered, its refusal among them. Canceling and sending
 """
 
 import base64
+import copy
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -160,7 +161,8 @@ class XipSignToolkit(BaseToolkit):
                 name="send_envelope",
                 description=(
                     "Sends a PDF for signature: XipSign emails the people named, each a signer "
-                    "or a person who gets a copy, in the order given, or all at once."
+                    "or a person who gets a copy, in the order given, or all at once. Without "
+                    f"expires_at, the envelope runs {self.expiry_days} days."
                 ),
                 args_schema=SendEnvelope,
             )
@@ -192,14 +194,15 @@ class XipSignToolkit(BaseToolkit):
 
     def _send(self, **arguments: Any) -> str:
         given = SendEnvelope.model_validate(arguments).model_dump(exclude_none=True)
-        if not self._allowed("send_envelope", given):
-            return "Not approved, so nothing was sent."
-        assert self.read_document is not None
-        name = given.pop("document")
+        # Set before the asking, so what is approved names the day the envelope expires.
         given.setdefault(
             "expires_at",
             (datetime.now(UTC) + timedelta(days=self.expiry_days)).isoformat(),
         )
+        if not self._allowed("send_envelope", given):
+            return "Not approved, so nothing was sent."
+        assert self.read_document is not None
+        name = given.pop("document")
         document = {
             "name": name,
             "content_type": "application/pdf",
@@ -213,7 +216,8 @@ class XipSignToolkit(BaseToolkit):
 
     def _allowed(self, tool: str, arguments: dict[str, Any]) -> bool:
         # Only True is a yes: an approval function that returns nothing approves nothing.
-        return self.approve is not None and self.approve(tool, arguments) is True
+        # A copy, so that what is sent is what was asked about, whatever the function does with it.
+        return self.approve is not None and self.approve(tool, copy.deepcopy(arguments)) is True
 
 
 def _text(content: bytes) -> str:

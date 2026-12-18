@@ -103,6 +103,26 @@ def test_nothing_runs_unless_approval_answers_true() -> None:
     assert requests == []
 
 
+def test_approval_is_asked_about_what_is_sent_and_cannot_change_it() -> None:
+    xipsign, requests = client()
+    asked: list[dict[str, Any]] = []
+
+    def look_then_change(tool: str, arguments: dict[str, Any]) -> bool:
+        asked.append(dict(arguments))
+        arguments["recipients"].clear()
+        return True
+
+    send = toolkit(xipsign, approve=look_then_change, read_document=lambda name: PDF)
+    send["send_envelope"].invoke(
+        {"title": "Closing agreement", "document": "a.pdf", "recipients": RECIPIENTS}
+    )
+
+    sent = json.loads(requests[0].content)
+    assert asked[0]["document"] == "a.pdf"
+    assert asked[0]["expires_at"] == sent["expires_at"]
+    assert sent["recipients"] == RECIPIENTS
+
+
 def test_it_sends_the_bytes_its_function_gives_and_runs_14_days_unless_told_otherwise() -> None:
     xipsign, requests = client()
     names: list[str] = []
