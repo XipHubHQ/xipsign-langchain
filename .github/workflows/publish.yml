@@ -1,0 +1,104 @@
+# The package's publish to PyPI. A release of this repository, once published, starts it, and nothing
+# else does. The build job checks out the release's tag with no credential kept, takes Python 3.14
+# and uv 0.13.14, checked against the checksum of its release's archive, as the test workflow does,
+# makes the environment uv.lock pins, and runs scripts/gates.sh, which builds the sdist and the wheel
+# into dist/, then the specs. It then checks that dist/ holds the two files
+# of the tag's version alone, and that each is, byte for byte, the file release.sha256 pins: the one
+# read before the release. Only the publish job may ask GitHub for an OIDC token, which PyPI takes
+# from this workflow in the pypi environment as the project's trusted publisher, so no token or
+# secret is stored anywhere. That job uploads the two files the build job checked, with their
+# attestations, and shows their hashes. Each step's shell stops on a failure anywhere in a pipe. Each
+# action is pinned by its commit, its version beside it.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON_DOWNLOADS: never
+      UV_PYTHON_PREFERENCE: only-system
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.14
+          checksum: 7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
+          require-checksums: true
+          enable-cache: false
+      - name: Make the environment uv.lock pins
+        run: |
+          uv sync --frozen --no-build --no-install-project
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run the gate
+        run: sh scripts/gates.sh
+      - name: Run the specs
+        run: pytest
+      - name: Check that dist/ holds the tag's version alone
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          if [ "$TAG" != "v$version" ]; then
+            echo "The release's tag, $TAG, isn't v and the package's version, as v0.1.0 is." >&2
+            exit 1
+          fi
+          expected=$(printf '%s\n' "langchain_xipsign-$version-py3-none-any.whl" "langchain_xipsign-$version.tar.gz" | LC_ALL=C sort)
+          built=$(cd dist && printf '%s\n' * | LC_ALL=C sort)
+          if [ "$built" != "$expected" ]; then
+            echo "dist/ should hold the sdist and the wheel of $version, the tag's version, alone. It holds:" >&2
+            echo "$built" >&2
+            exit 1
+          fi
+      - name: Check that both files are the ones release.sha256 pins
+        run: |
+          if [ ! -f release.sha256 ]; then
+            echo "The tag holds no release.sha256, so nothing pins the files to publish." >&2
+            exit 1
+          fi
+          pinned=$(awk '{ print $2 }' release.sha256 | LC_ALL=C sort)
+          built=$(cd dist && printf '%s\n' * | LC_ALL=C sort)
+          if [ "$pinned" != "$built" ]; then
+            echo "release.sha256 should pin dist/'s two files alone. It pins:" >&2
+            echo "$pinned" >&2
+            exit 1
+          fi
+          cd dist
+          sha256sum --check --strict ../release.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          attestations: true
+          print-hash: true
