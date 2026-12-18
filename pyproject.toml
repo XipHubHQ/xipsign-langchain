@@ -12,11 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "XipSign" }]
 keywords = ["xipsign", "e-signature", "langchain", "tools"]
-classifiers = [
-  "Intended Audience :: Developers",
-  "Programming Language :: Python :: 3",
-  "Typing :: Typed",
-]
+classifiers = ["Typing :: Typed"]
 dependencies = [
   "langchain-core>=1,<2",
   "pydantic>=2.7.4,<3",
